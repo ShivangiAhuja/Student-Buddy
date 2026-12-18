@@ -271,7 +271,7 @@ class MentorTests(TestCase):
         request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
         response = httpx.Response(500, request=request)
         with patch("ai_engine.provider.Groq") as groq:
-            groq.return_value.__enter__.return_value.chat.completions.create.side_effect = APIStatusError(
+            groq.return_value.__aenter__.return_value.chat.completions.create.side_effect = APIStatusError(
                 "sensitive-provider-body-" + FAKE_KEY, response=response, body={"key": FAKE_KEY},
             )
             result = self.post()
@@ -306,7 +306,7 @@ class ProviderTests(TestCase):
 
     def test_sdk_uses_server_configuration_and_disables_retries(self):
         with patch("ai_engine.provider.Groq") as groq:
-            client = groq.return_value.__enter__.return_value
+            client = groq.return_value.__aenter__.return_value
             client.chat.completions.create.return_value = provider_result()
             completion = generate([{"role": "user", "content": "text"}])
             self.assertEqual(completion.text, "Consider the complement.")
@@ -317,7 +317,7 @@ class ProviderTests(TestCase):
     @override_settings(GROQ_MODEL="openai/gpt-oss-120b", GROQ_REASONING_EFFORT="low", GROQ_MAX_COMPLETION_TOKENS=4096)
     def test_configured_gpt_oss_model_and_reasoning_options_reach_sdk(self):
         with patch("ai_engine.provider.Groq") as groq:
-            client = groq.return_value.__enter__.return_value
+            client = groq.return_value.__aenter__.return_value
             client.chat.completions.create.return_value = provider_result()
             generate([])
             options = client.chat.completions.create.call_args.kwargs
@@ -331,7 +331,7 @@ class ProviderTests(TestCase):
     @override_settings(GROQ_MODEL="openai/gpt-oss-120b", GROQ_REASONING_EFFORT="medium")
     def test_reserved_model_override_controls_model_specific_options(self):
         with patch("ai_engine.provider.Groq") as groq:
-            client = groq.return_value.__enter__.return_value
+            client = groq.return_value.__aenter__.return_value
             client.chat.completions.create.return_value = provider_result()
             generate([], model="openai/gpt-oss-20b")
             options = client.chat.completions.create.call_args.kwargs
@@ -355,7 +355,7 @@ class ProviderTests(TestCase):
     def test_unavailable_model_is_sanitized_without_automatic_fallback_or_retry(self):
         request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
         with patch("ai_engine.provider.Groq") as groq:
-            create = groq.return_value.__enter__.return_value.chat.completions.create
+            create = groq.return_value.__aenter__.return_value.chat.completions.create
             create.side_effect = APIStatusError(
                 "Model access rejected: " + FAKE_KEY,
                 response=httpx.Response(404, request=request), body={"code": "model_not_found"},
@@ -368,7 +368,7 @@ class ProviderTests(TestCase):
 
     def test_explicit_solution_schema_requires_true_without_forcing_hint_flags_false(self):
         with patch("ai_engine.provider.Groq") as groq:
-            create = groq.return_value.__enter__.return_value.chat.completions.create
+            create = groq.return_value.__aenter__.return_value.chat.completions.create
             create.return_value = provider_result("```cpp\nclass Solution {};\n```\nExplanation. Time O(1), space O(1).", True)
             generate([], allow_solution=True)
             flag = create.call_args.kwargs["response_format"]["json_schema"]["schema"]["properties"]["contains_full_solution"]
@@ -385,7 +385,7 @@ class ProviderTests(TestCase):
 
     def test_gpt_oss_uses_strict_schema_and_other_models_keep_json_mode(self):
         with patch("ai_engine.provider.Groq") as groq:
-            create = groq.return_value.__enter__.return_value.chat.completions.create
+            create = groq.return_value.__aenter__.return_value.chat.completions.create
             create.return_value = provider_result()
             for model in ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]:
                 generate([], model=model)
@@ -407,7 +407,7 @@ class ProviderTests(TestCase):
             (None, "invalid_response"),
         ]:
             with self.subTest(expected=expected), patch("ai_engine.provider.Groq") as groq:
-                create = groq.return_value.__enter__.return_value.chat.completions.create
+                create = groq.return_value.__aenter__.return_value.chat.completions.create
                 create.side_effect = APIStatusError(FAKE_KEY, response=httpx.Response(400, request=request), body=body)
                 with self.assertRaises(ProviderError) as caught:
                     generate([])
@@ -420,11 +420,14 @@ class ProviderTests(TestCase):
         error = APIStatusError("private provider details", response=httpx.Response(400, request=request),
                                body={"error": {"code": "json_validate_failed"}})
         with patch("ai_engine.provider.Groq") as groq:
-            create = groq.return_value.__enter__.return_value.chat.completions.create
+            create = groq.return_value.__aenter__.return_value.chat.completions.create
             create.side_effect = [error, provider_result()]
             self.assertEqual(generate([]).text, "Consider the complement.")
             self.assertEqual(create.call_count, 2)
-            self.assertEqual(create.call_args_list[0], create.call_args_list[1])
+            first = dict(create.call_args_list[0].kwargs)
+            second = dict(create.call_args_list[1].kwargs)
+            self.assertLessEqual(second.pop("timeout"), first.pop("timeout"))
+            self.assertEqual(first, second)
 
     def test_timeouts_network_http_and_model_errors_are_sanitized(self):
         request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
@@ -438,7 +441,7 @@ class ProviderTests(TestCase):
         errors.append((ValueError(FAKE_KEY), "invalid_response"))
         for error, code in errors:
             with self.subTest(error=type(error).__name__), patch("ai_engine.provider.Groq") as groq:
-                groq.return_value.__enter__.return_value.chat.completions.create.side_effect = error
+                groq.return_value.__aenter__.return_value.chat.completions.create.side_effect = error
                 with self.assertRaises(ProviderError) as caught:
                     generate([])
                 self.assertEqual(caught.exception.code, code)
