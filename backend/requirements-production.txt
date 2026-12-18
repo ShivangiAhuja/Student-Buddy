@@ -1,0 +1,3 @@
+-r requirements.txt
+# Gunicorn runs on Render's Linux host, not on Windows development machines.
+gunicorn==27.0.1; sys_platform != "win32"

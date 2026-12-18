@@ -1,5 +1,6 @@
 import hashlib
 import json
+import time
 from datetime import timedelta
 
 from django.conf import settings
@@ -19,7 +20,7 @@ from .errors import MentorError, ProviderError
 from .models import ConversationLease, MentorRequest
 from .prompts import allows_solution, build_messages
 from .serializers import user_message
-from .usage import reserve_daily_request
+from .usage import reserve_daily_request, reserve_global_capacity
 
 
 def _lock_owner(owner):
@@ -80,6 +81,7 @@ def reserve(owner, data):
             raise MentorError("in_progress", conversation.pk)
         _mark_failed(lease.request, "request_expired")
     messages = build_messages(conversation, owner, data)
+    reserve_global_capacity()
     reserve_daily_request(owner)
     run = MentorRequest.objects.create(owner=owner, request_id=data["request_id"], fingerprint=fingerprint,
                                       conversation=conversation, base_sequence=conversation.last_sequence,
@@ -149,13 +151,17 @@ def finish(run, completion, data):
 
 
 def mentor_turn(owner, data):
+    deadline = time.monotonic() + settings.AI_REQUEST_DEADLINE_SECONDS
     run, messages = reserve(owner, data)
     if messages is None:
         return result_or_error(run)
     try:
         # Both reservation and finish transactions have ended/begun separately.
         completion = provider.generate(messages, allow_solution=allows_solution(data),
-                                       hint_level=data.get("hint_level"), model=run.model)
+                                       hint_level=data.get("hint_level"), model=run.model,
+                                       budget_seconds=max(0, deadline - time.monotonic() - 3))
+        if time.monotonic() >= deadline:
+            raise ProviderError("provider_timeout")
     except ProviderError as exc:
         return result_or_error(fail(run, exc.code))
     return result_or_error(finish(run, completion, data))

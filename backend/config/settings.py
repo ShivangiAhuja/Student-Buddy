@@ -5,10 +5,9 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
+from config.database import postgres_from_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-# Real process environment takes precedence over the local development file.
-load_dotenv(BASE_DIR / ".env", override=False)
 
 
 def env_bool(name, default=False):
@@ -16,6 +15,11 @@ def env_bool(name, default=False):
     if value not in {"true", "false", "1", "0"}:
         raise ImproperlyConfigured(f"{name} must be true, false, 1, or 0.")
     return value in {"true", "1"}
+
+
+# Production never reads local secret files. Tests can explicitly disable dotenv too.
+if os.getenv("DJANGO_SETTINGS_MODULE") != "config.production" and env_bool("DJANGO_LOAD_DOTENV", True):
+    load_dotenv(BASE_DIR / ".env", override=False)
 
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
@@ -53,19 +57,21 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 DB_ENGINE = os.getenv("DB_ENGINE", "sqlite").strip().lower()
-if DB_ENGINE == "sqlite":
+if os.getenv("DATABASE_URL", "").strip():
+    DATABASES = {"default": postgres_from_url(os.environ["DATABASE_URL"])}
+elif DB_ENGINE == "sqlite":
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / os.getenv("DB_NAME", "db.sqlite3"),
     }}
 elif DB_ENGINE == "postgresql":
-    # Install psycopg and provide these variables when PostgreSQL is introduced.
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.getenv("DB_NAME", "student_buddy"),
         "USER": os.getenv("DB_USER", ""), "PASSWORD": os.getenv("DB_PASSWORD", ""),
         "HOST": os.getenv("DB_HOST", "localhost"), "PORT": os.getenv("DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": os.getenv("DB_SSLMODE", "require")},
+        "OPTIONS": {"sslmode": os.getenv("DB_SSLMODE", "require"), "connect_timeout": 3},
+        "CONN_MAX_AGE": 60, "CONN_HEALTH_CHECKS": True,
     }}
 else:
     raise ImproperlyConfigured("DB_ENGINE must be sqlite or postgresql.")
@@ -86,9 +92,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # API-only JSON output; future views require explicit access decisions.
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": ["core.api.BoundedJSONParser"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
-    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
+    "DEFAULT_THROTTLE_CLASSES": ["core.throttles.SafeScopedRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {
         "register": os.getenv("AUTH_REGISTER_RATE", "5/hour"),
         "login": os.getenv("AUTH_LOGIN_RATE", "10/minute"),
@@ -114,6 +121,15 @@ def env_positive_int(name, default):
 
 
 API_MAX_BODY_BYTES = env_positive_int("API_MAX_BODY_BYTES", 65536)
+DATA_UPLOAD_MAX_MEMORY_SIZE = API_MAX_BODY_BYTES
+AI_GLOBAL_REQUEST_RATE = os.getenv("AI_GLOBAL_REQUEST_RATE", "").strip() or None
+AUTH_GLOBAL_REGISTER_RATE = os.getenv("AUTH_GLOBAL_REGISTER_RATE", "").strip() or None
+AI_GLOBAL_DAILY_PROVIDER_CALL_LIMIT = int(os.getenv("AI_GLOBAL_DAILY_PROVIDER_CALL_LIMIT", "0"))
+if AI_GLOBAL_DAILY_PROVIDER_CALL_LIMIT < 0:
+    raise ImproperlyConfigured("AI_GLOBAL_DAILY_PROVIDER_CALL_LIMIT must be nonnegative.")
+AI_REQUEST_DEADLINE_SECONDS = env_positive_int("AI_REQUEST_DEADLINE_SECONDS", 24)
+if not 5 <= AI_REQUEST_DEADLINE_SECONDS <= 24:
+    raise ImproperlyConfigured("AI_REQUEST_DEADLINE_SECONDS must be between 5 and 24 for the 28-second extension client.")
 HISTORY_MAX_MESSAGES = env_positive_int("HISTORY_MAX_MESSAGES", 20)
 HISTORY_MAX_CHARACTERS = env_positive_int("HISTORY_MAX_CHARACTERS", 24000)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
@@ -126,8 +142,8 @@ GROQ_MAX_COMPLETION_TOKENS = env_positive_int("GROQ_MAX_COMPLETION_TOKENS", 4096
 AI_DAILY_REQUEST_LIMIT = env_positive_int("AI_DAILY_REQUEST_LIMIT", 50)
 AI_MAX_PROMPT_CHARACTERS = env_positive_int("AI_MAX_PROMPT_CHARACTERS", 60000)
 AI_LEASE_SECONDS = env_positive_int("AI_LEASE_SECONDS", 120)
-if AI_LEASE_SECONDS <= GROQ_TIMEOUT_SECONDS:
-    raise ImproperlyConfigured("AI_LEASE_SECONDS must exceed GROQ_TIMEOUT_SECONDS.")
+if AI_LEASE_SECONDS <= max(GROQ_TIMEOUT_SECONDS, AI_REQUEST_DEADLINE_SECONDS):
+    raise ImproperlyConfigured("AI_LEASE_SECONDS must exceed provider/request deadlines.")
 
 
 JWT_SIGNING_KEY = os.getenv("JWT_SIGNING_KEY", "").strip()
@@ -149,4 +165,4 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 X_FRAME_OPTIONS = "DENY"
-# CORS and proxy trust are intentionally not enabled before extension integration.
+# No CORS middleware is needed for authenticated extension-worker requests.

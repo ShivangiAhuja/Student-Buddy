@@ -1,0 +1,72 @@
+# PREPARATION ONLY. Applying this Blueprint creates billable resources.
+# Review current plans, pricing, region, secrets and proxy behavior before applying.
+services:
+  - type: web
+    name: student-buddy-api
+    runtime: python
+    region: singapore
+    plan: 0.5c-512mb
+    rootDir: backend
+    buildCommand: python -m pip install -r requirements-tooling.txt && python -m pip install -r requirements-production.txt && python manage.py check --deploy --fail-level ERROR
+    preDeployCommand: python manage.py migrate --noinput
+    startCommand: gunicorn config.wsgi:application --config gunicorn.conf.py
+    healthCheckPath: /api/ready/
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.16
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.production
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_LOAD_DOTENV
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        sync: false
+      - key: JWT_SIGNING_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: DJANGO_TRUST_RENDER_PROXY
+        value: "true"
+      - key: DJANGO_TRUSTED_PROXY_COUNT
+        value: "1"
+      - key: DJANGO_HSTS_SECONDS
+        value: "0"
+      - key: DJANGO_HTTPS_VERIFIED
+        value: "false"
+      - key: AI_GLOBAL_REQUEST_RATE
+        value: 60/minute
+      - key: AI_DAILY_REQUEST_LIMIT
+        value: "50"
+      - key: AI_REQUEST_DEADLINE_SECONDS
+        value: "24"
+      - key: AI_GLOBAL_DAILY_PROVIDER_CALL_LIMIT
+        value: "200"
+      - key: AUTH_GLOBAL_REGISTER_RATE
+        value: 20/hour
+      - key: DATABASE_URL
+        fromDatabase:
+          name: student-buddy-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: student-buddy-cache
+          type: keyvalue
+          property: connectionString
+  - type: keyvalue
+    name: student-buddy-cache
+    region: singapore
+    plan: 256mb
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+    persistenceMode: journal-snapshot
+databases:
+  - name: student-buddy-postgres
+    region: singapore
+    plan: 0.1c-256mb
+    databaseName: student_buddy
+    user: student_buddy
+    ipAllowList: []

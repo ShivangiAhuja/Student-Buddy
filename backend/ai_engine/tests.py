@@ -243,6 +243,14 @@ class MentorTests(TestCase):
             self.assertEqual(self.post().status_code, 200)
             self.assertEqual(self.post(endpoint="chat").status_code, 429)
 
+    @override_settings(AI_GLOBAL_REQUEST_RATE="1/minute")
+    def test_global_ai_throttle_applies_across_accounts_before_provider_calls(self):
+        self.assertEqual(self.post().status_code, 200)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(self.other)}")
+        self.assertEqual(self.post().status_code, 429)
+        self.assertEqual(self.mock.call_count, 1)
+        self.assertFalse(DailyUsage.objects.filter(owner=self.other).exists())
+
     @override_settings(GROQ_API_KEY="")
     def test_missing_key_does_not_charge_or_break_health(self):
         self.assertEqual(self.post().status_code, 503)

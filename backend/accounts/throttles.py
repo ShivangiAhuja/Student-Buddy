@@ -1,7 +1,7 @@
-from rest_framework.throttling import ScopedRateThrottle
+from core.throttles import SafeScopedRateThrottle
 
 
-class AuthIPThrottle(ScopedRateThrottle):
+class AuthIPThrottle(SafeScopedRateThrottle):
     """Always limit by peer IP, including authenticated logout requests."""
 
     def get_cache_key(self, request, view):

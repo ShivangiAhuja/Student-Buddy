@@ -11,7 +11,9 @@
         credentials: 'Login failed. Check your username and password.',
         registration: 'Registration rejected. Check username, email, password strength, and confirmation.',
         quota_exceeded: 'Daily AI quota reached. Try again after midnight UTC.',
+        global_quota_exceeded: 'Daily service capacity reached. Try again after midnight UTC.',
         rate_limit: 'Too many requests. Wait before trying again.',
+        limiter_unavailable: 'Backend request limiting is temporarily unavailable. Retry the same request later.',
         provider_timeout: 'The AI provider timed out. Try a new request later.',
         provider_rate_limit: 'The AI provider is busy. Try again later.',
         not_configured: 'AI is not configured on the backend. Contact its administrator.',
@@ -32,7 +34,7 @@
       super(messages[code] || messages.invalid_response);
       this.code = code;
       this.status = status;
-      this.retryable = ['network', 'timeout', 'storage_unavailable', 'local_storage', 'in_progress'].includes(code);
+      this.retryable = ['network', 'timeout', 'storage_unavailable', 'local_storage', 'in_progress', 'limiter_unavailable'].includes(code);
     }
   }
 
@@ -104,7 +106,7 @@
           catch { if (response.ok) throw new ApiError('invalid_response'); }
         }
         if (!response.ok) {
-          const known = ['quota_exceeded', 'provider_timeout', 'provider_rate_limit', 'not_configured',
+          const known = ['quota_exceeded', 'global_quota_exceeded', 'limiter_unavailable', 'provider_timeout', 'provider_rate_limit', 'not_configured',
             'model_unavailable', 'provider_unavailable', 'invalid_response', 'storage_unavailable',
             'in_progress', 'request_conflict', 'request_expired', 'context_changed', 'conversation_deleted'];
           const code = known.includes(data?.code) ? data.code : ({ 400: 'invalid', 401: 'auth_expired', 403: 'forbidden',

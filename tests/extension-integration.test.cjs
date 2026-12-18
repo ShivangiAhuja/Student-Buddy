@@ -2,6 +2,20 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { worker, jwt, auth, response, problem, turn, completion, origin } = require('./worker-harness.cjs');
 
+test('shared limiter outage is sanitized and retries preserve the logical action UUID', async () => {
+  let attempts = 0;
+  const h = worker({ handler: async call => ++attempts === 1 ?
+    response(503, { code: 'limiter_unavailable', message: 'private-cache-diagnostics' }) : completion(call) });
+  await h.ready;
+  const first = await h.dispatch({ action: 'mentorTurn', data: turn() }, h.content);
+  assert.equal(first.code, 'limiter_unavailable');
+  assert.equal(first.retryable, true);
+  assert.ok(!JSON.stringify(first).includes('private-cache-diagnostics'));
+  const second = await h.dispatch({ action: 'mentorTurn', data: turn() }, h.content);
+  assert.equal(second.success, true);
+  assert.equal(h.calls[0].json.request_id, h.calls[1].json.request_id);
+});
+
 test('registration and login use backend schemas and return no tokens to popup', async () => {
   const h = worker({ storedAuth: null, handler: async call => {
     if (call.url.endsWith('/register/')) return response(201, { id: 1, username: 'alice', email: 'alice@example.com' });

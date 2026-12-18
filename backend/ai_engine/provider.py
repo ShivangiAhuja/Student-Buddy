@@ -1,12 +1,15 @@
 import json
 import re
+import asyncio
+import time
 from dataclasses import dataclass
 
 from django.conf import settings
-from groq import Groq, APIConnectionError, APIStatusError, APITimeoutError, RateLimitError
+from groq import AsyncGroq as Groq, APIConnectionError, APIStatusError, APITimeoutError, RateLimitError
 
 from conversations.models import MAX_MESSAGE_CHARACTERS
 from .errors import ProviderError
+from .usage import MAX_PROVIDER_ATTEMPTS
 
 
 @dataclass(frozen=True)
@@ -67,7 +70,20 @@ def provider_error_code(exc):
     return error.get("code") if isinstance(error, dict) else None
 
 
-def generate(messages, *, allow_solution=False, hint_level=None, model=None):
+def generate(messages, *, allow_solution=False, hint_level=None, model=None, budget_seconds=None):
+    budget = settings.AI_REQUEST_DEADLINE_SECONDS - 3 if budget_seconds is None else budget_seconds
+    if budget <= 0:
+        raise ProviderError("provider_timeout")
+    try:
+        return asyncio.run(asyncio.wait_for(
+            _generate(messages, allow_solution=allow_solution, hint_level=hint_level, model=model, budget=budget),
+            timeout=budget))
+    except asyncio.TimeoutError:
+        raise ProviderError("provider_timeout") from None
+
+
+async def _generate(messages, *, allow_solution, hint_level, model, budget):
+    deadline = time.monotonic() + budget
     selected_model = model or settings.GROQ_MODEL
     gpt_oss = selected_model in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}
     response_format = {"type": "json_object"}
@@ -87,22 +103,28 @@ def generate(messages, *, allow_solution=False, hint_level=None, model=None):
         "reasoning_effort": settings.GROQ_REASONING_EFFORT,
     } if gpt_oss else {}
     try:
-        with Groq(api_key=settings.GROQ_API_KEY, timeout=settings.GROQ_TIMEOUT_SECONDS, max_retries=0) as client:
-            for attempt in range(2):
+        async with Groq(api_key=settings.GROQ_API_KEY, timeout=min(settings.GROQ_TIMEOUT_SECONDS, budget), max_retries=0) as client:
+            for attempt in range(MAX_PROVIDER_ATTEMPTS):
                 try:
-                    result = client.chat.completions.create(
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise ProviderError("provider_timeout")
+                    result = await client.chat.completions.create(
                         model=selected_model, messages=messages,
                         temperature=0.3, max_completion_tokens=settings.GROQ_MAX_COMPLETION_TOKENS,
                         response_format=response_format, stream=False,
+                        timeout=min(settings.GROQ_TIMEOUT_SECONDS, remaining),
                         **reasoning_options,
                     )
                     break
                 except APIStatusError as exc:
                     # Only a definitive rejected JSON generation can be retried.
                     # Never retry ambiguous network failures or failed safety checks.
-                    if attempt == 0 and exc.status_code == 400 and provider_error_code(exc) == "json_validate_failed":
+                    if attempt == 0 and exc.status_code == 400 and provider_error_code(exc) == "json_validate_failed" and deadline - time.monotonic() > 0.25:
                         continue
                     raise
+        if time.monotonic() >= deadline:
+            raise ProviderError("provider_timeout")
         return parse_completion(result, allow_solution, hint_level)
     except APITimeoutError:
         raise ProviderError("provider_timeout") from None

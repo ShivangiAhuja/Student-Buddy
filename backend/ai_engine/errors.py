@@ -4,6 +4,7 @@ from rest_framework.exceptions import APIException
 ERRORS = {
     "not_configured": (503, "AI service is not configured. Contact the administrator."),
     "quota_exceeded": (429, "Daily AI request limit reached. Try again after midnight UTC."),
+    "global_quota_exceeded": (429, "Daily service capacity reached. Try again after midnight UTC."),
     "request_conflict": (409, "This request ID was already used with different input."),
     "in_progress": (409, "A request is already running. Wait before retrying."),
     "request_expired": (409, "The previous request expired. Retry with a new request ID."),

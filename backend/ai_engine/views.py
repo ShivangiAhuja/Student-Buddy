@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api import BoundedJSONParser
+from core.throttles import SafeScopedRateThrottle, GlobalAIThrottle
 from .errors import MentorError
 from .serializers import ChatInputSerializer, HintInputSerializer
 from .services import mentor_turn
@@ -12,6 +13,7 @@ from .services import mentor_turn
 
 @method_decorator(never_cache, name="dispatch")
 class MentorView(APIView):
+    throttle_classes = [SafeScopedRateThrottle, GlobalAIThrottle]
     parser_classes = [BoundedJSONParser]
     throttle_scope = "ai"
     serializer_class = ChatInputSerializer

@@ -22,7 +22,8 @@ In PowerShell, choose a folder where you keep projects, then run:
 git clone https://github.com/ShivangiAhuja/Student-Buddy.git
 Set-Location .\Student-Buddy\backend
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple -r requirements-tooling.txt
+.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple -r requirements.txt
 if (-not (Test-Path -LiteralPath .env)) {
     Copy-Item -LiteralPath .env.example -Destination .env
     .\.venv\Scripts\python.exe -c "import secrets; from pathlib import Path; p = Path('.env'); p.write_text(p.read_text(encoding='utf-8').replace('replace-with-a-generated-secret-key', secrets.token_urlsafe(64)).replace('replace-with-a-generated-jwt-signing-key', secrets.token_urlsafe(64)), encoding='utf-8')"
@@ -66,16 +67,16 @@ Leave the server running. Open `http://127.0.0.1:8000/api/health/`; expect `{"st
 
 ## Public release work remaining
 
-The main learning workflow exists, but this repository is not yet production-ready. Last implementation verification: **87 backend tests and 45 extension tests passed**; mocked tests do not prove AI correctness. Selected live Groq responses and an offline Chrome layout fixture were checked, not a complete production browser release.
+The main learning workflow exists, but this repository is not yet production-ready. Last implementation verification: **101 backend tests and 48 extension/build tests passed**; mocked tests do not prove AI correctness. Selected live Groq responses and an offline Chrome layout fixture were checked, not a complete production browser release.
 
 | Area | Current source | Needed before public launch |
 | --- | --- | --- |
 | Public API | Loopback URL only | Deploy Django behind HTTPS and verify the production health/auth/mentor endpoints. |
-| Server/database | Django development server and SQLite; PostgreSQL settings path exists | Add a production WSGI server and PostgreSQL driver, provision PostgreSQL, run migrations and test concurrency/backups/restores. No deployment manifest or production server dependency exists yet. |
+| Server/database | Local development server/SQLite; Gunicorn/PostgreSQL configuration prepared | Provision PostgreSQL and validate the prepared Render/Gunicorn setup, migrations, concurrency and backup restores against real services. |
 | Production security | Environment secrets and JWT ownership checks exist | Set `DJANGO_DEBUG=false`, exact hosts, trusted proxy settings and HTTPS redirect/secure-cookie/HSTS policy appropriate to the host; run `manage.py check --deploy` against real production settings. |
-| Abuse and spending | Persisted per-account daily quotas; per-process cache throttles | Shared throttling cache, appropriate proxy/client-IP handling, global provider spending limits, signup-abuse controls and monitoring. Per-account quotas alone do not bound costs from many accounts. |
+| Abuse and spending | Persisted per-account daily quotas; shared Redis/global-rate configuration prepared | Verify shared-cache/proxy behavior and add global provider spending limits, signup-abuse controls and monitoring. Per-account quotas alone do not bound costs from many accounts. |
 | AI reliability | Structured output and one bounded JSON-failure retry | Evaluate hints, solutions/signatures and failures across representative problems/languages; align the 28-second extension timeout with up to two 25-second provider calls, server deadlines and request leases. |
-| Extension release | Unpacked local development build | Configure the exact hosted HTTPS origin in `config.js`, manifest host permissions and CSP together; verify in a clean Chrome profile and package a reviewed release. No wildcard permission/CORS shortcut is required. |
+| Extension release | Unpacked local development build | Build the exact hosted HTTPS origin using `scripts/build-extension.cjs`; verify in a clean Chrome profile and package a reviewed release. No wildcard permission/CORS shortcut is required. |
 | User support/data | Registration/login/history exist; account recovery/deletion flows absent | Provide an accurate privacy policy, support contact and clear retention/deletion procedure; plan password reset and practical account support before a broad release. |
 | Store distribution | No published listing | Prepare screenshots, permission/data-use disclosures, privacy-policy URL, store account and review submission. |
 
@@ -83,9 +84,9 @@ A local `manage.py check --deploy` currently reports five warnings (debug, HTTPS
 
 ### Selected deployment: Render + Render PostgreSQL
 
-Render with managed Render PostgreSQL is the selected first-hosting setup. Deployment configuration and provisioning are still pending; this section is a release plan, not evidence of a deployed service.
+Render with managed Render PostgreSQL is the selected first-hosting setup. Production configuration and a Render Blueprint are prepared; provisioning and live validation are still pending. This section is a release plan, not evidence of a deployed service.
 
-1. Prepare production dependencies/settings and a repeatable deployment configuration, while keeping local development working.
+1. Review the prepared production dependencies/settings and `render.yaml`, while keeping local development working.
 2. Provision a Django web service and managed PostgreSQL. **Render + Render PostgreSQL** is the selected setup and keeps the first release on one platform; see [Render's Django deployment guide](https://render.com/docs/deploy-django). Render + Neon or Railway are alternatives, not extra requirements. Review current costs and limits before provisioning; no paid resource has been created by this repository update.
 3. Configure independent production Django/JWT secrets, Groq credentials/model, database settings, exact hostnames, quotas, proxy trust and HTTPS privately in the host dashboard. Do not copy development secrets into a public file.
 4. Run migrations, configure the production process, shared cache, backups and health checks, then test authentication, ownership, AI failure recovery and spend controls against HTTPS. A database alone does not migrate existing SQLite data automatically.
@@ -94,6 +95,42 @@ Render with managed Render PostgreSQL is the selected first-hosting setup. Deplo
 7. Publish through the Chrome Web Store after preparing accurate disclosures. Chrome requires an accessible privacy policy for extensions handling user data; see [the official privacy-policy requirements](https://developer.chrome.com/docs/webstore/program-policies/privacy). Explain that problem text, submitted thoughts/code and bounded conversation context are sent to the backend and Groq, and describe storage, retention and deletion accurately.
 8. Add the real store link and hosted service/support details to this README only after they are available. Until then, the local installation steps above are the supported path.
 
+
+## Phase 7B production preparation
+
+A separate **`config.production`** profile, PostgreSQL/Redis clients, Linux Gunicorn configuration, dependency-readiness probe, shared throttling, privacy-safe logs, Render Blueprint and HTTPS extension build script are now prepared. **No cloud resources have been created and nothing has been deployed.** Read [Phase 7B setup, environment variables, backup guidance and release blockers](docs/phase-7b-production-readiness.md) before attempting deployment.
+
+Local `config.settings` still supports SQLite and the existing localhost extension. Production never loads local `.env` files: secrets belong in Render's private environment settings. The owner-managed Groq rotation remains outside this phase.
+
+HSTS starts disabled until real HTTPS is verified. A verified-HTTPS configuration can use a short duration while intentionally leaving preload and includeSubDomains off; the corresponding Django warnings are documented rather than hidden. Real PostgreSQL/Redis connectivity, Linux/Render behavior and request-deadline alignment are still release gates.
+
+After a real HTTPS API hostname exists, build a separate extension artifact from the repository root:
+
+```powershell
+node .\scripts\build-extension.cjs https://your-api-host.onrender.com
+```
+
+The resulting `dist/chrome-extension/` pins the origin, host permissions and CSP together. The development extension remains unchanged. Do not put credentials in either build. This preparation script does not deploy or publish the extension.
+
+## Phase 7A security update
+
+Django is pinned to **5.2.20**, the latest stable patched 5.2 LTS release verified on December 18, 2026. DRF 3.18.3 and Simple JWT 5.5.1 remain unchanged and pass the full regression suite. Separate `backend/requirements-tooling.txt` pins patched packaging tools (pip 26.3.1 and setuptools 84.2.1). See [the Phase 7A evidence, security limits and rotation checklist](docs/phase-7a-critical-security.md).
+
+**Credential incident status: rotation is pending owner confirmation.** Current tracked files and the history reachable from currently advertised GitHub references had no matching credential findings. Two local reflog snapshots still contain historical credential material. Removing a tracked secret does not revoke it; the owner must revoke the exposed Groq key, privately update only ignored `backend/.env`, and restart Django. No history rewrite or reflog deletion has been performed. Do not put new keys in `.env.example`, terminal output, issues, or chat.
+
+For an existing checkout, from `backend/`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple -r requirements-tooling.txt
+.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
+.\.venv\Scripts\python.exe manage.py migrate --check
+.\.venv\Scripts\python.exe manage.py test
+```
+
+The security upgrade requires no new application migrations. It does not establish public-deployment readiness: the local production check still reports the five existing DEBUG/HTTPS/cookie warnings.
 
 ## Run a local demonstration
 
@@ -121,7 +158,7 @@ For someone watching remotely, screen-share this local demonstration. Someone ru
 Verification from the project root:
 
 ```powershell
-node --test tests/extension.test.cjs tests/extension-integration.test.cjs
+node --test tests/extension.test.cjs tests/extension-integration.test.cjs tests/production-build.test.cjs
 Set-Location .\backend
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py test
@@ -211,7 +248,7 @@ These browser and live API checks have not been performed by Codex. Static check
 From PowerShell in `C:\Users\Shivangi Ahuja\Desktop\Student Buddy`:
 
 ```powershell
-node --test tests/extension.test.cjs tests/extension-integration.test.cjs
+node --test tests/extension.test.cjs tests/extension-integration.test.cjs tests/production-build.test.cjs
 node --check chrome-extension/content.js
 node --check chrome-extension/background.js
 node --check chrome-extension/popup.js
@@ -228,10 +265,11 @@ Use these commands from a PowerShell terminal. The virtual environment and local
 ```powershell
 Set-Location 'C:\Users\Shivangi Ahuja\Desktop\Student Buddy\backend'
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple -r requirements-tooling.txt
+.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple -r requirements.txt
 ```
 
-The virtual environment isolates backend packages. Calling its Python directly avoids PowerShell activation-policy issues. Direct dependencies are pinned: Django 5.2.19, DRF 3.18.3, python-dotenv 1.2.4, Simple JWT 5.5.1, and the official Groq SDK 1.7.0.
+The virtual environment isolates backend packages. Calling its Python directly avoids PowerShell activation-policy issues. Direct dependencies are pinned: Django 5.2.20, DRF 3.18.3, python-dotenv 1.2.4, Simple JWT 5.5.1, Groq SDK 1.7.0, psycopg 3.3.10 and redis 8.1.0. Linux production additionally uses Gunicorn 27.0.1 from requirements-production.txt.
 
 For a **fresh checkout only**, create local settings without overwriting an existing `.env`:
 
@@ -542,7 +580,7 @@ No live Groq call or actual Chrome verification is claimed. A loopback HTTP cont
 
 ### PostgreSQL later
 
-SQLite requires no separate server. Settings already accept `DB_ENGINE=postgresql` and `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, and `DB_SSLMODE`. When PostgreSQL is introduced, install and pin its `psycopg` driver, configure a real database, and run migrations against it. SSL defaults to `require` for that future connection. Existing SQLite data will not transfer automatically.
+SQLite requires no separate server. Settings accept `DATABASE_URL` (PostgreSQL) or `DB_ENGINE=postgresql` with `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, and `DB_SSLMODE`. The psycopg driver and production profile are now prepared. A real database must still be configured and migrations tested against it. SSL defaults to `require` for that future connection. Existing SQLite data will not transfer automatically.
 
 ### Next development stage
 
@@ -570,7 +608,7 @@ Automated checks from the project root:
 Set-Location 'C:\Users\Shivangi Ahuja\Desktop\Student Buddy'
 git status
 git diff --check
-node --test tests/extension.test.cjs tests/extension-integration.test.cjs
+node --test tests/extension.test.cjs tests/extension-integration.test.cjs tests/production-build.test.cjs
 Set-Location .\backend
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py test --verbosity 2

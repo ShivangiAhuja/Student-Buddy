@@ -11,6 +11,7 @@ from .serializers import (
     LoginSerializer, LogoutSerializer, ProfileSerializer, RefreshSerializer, RegisterSerializer,
 )
 from .throttles import AuthIPThrottle
+from core.throttles import GlobalRegisterThrottle
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -19,7 +20,7 @@ class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
     authentication_classes = []
     permission_classes = [AllowAny]
-    throttle_classes = [AuthIPThrottle]
+    throttle_classes = [AuthIPThrottle, GlobalRegisterThrottle]
     throttle_scope = "register"
 
 
