@@ -1,0 +1,17 @@
+.git
+.local-backups
+**/.local-backups
+dist
+**/.env*
+!backend/.env.example
+**/.venv*
+**/__pycache__
+**/*.pyc
+**/*.sqlite3*
+**/*.dump
+**/*.backup
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.secrets

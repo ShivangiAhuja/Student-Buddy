@@ -10,6 +10,14 @@ An AI coding mentor for LeetCode: a Manifest V3 Chrome extension backed by Djang
 - [Public-release work remaining](#public-release-work-remaining)
 - [Extension integration details](#extension-integration-phase-6)
 
+## Phase 7C reliability and verification status
+
+The AI service now shares a 24-second cooperative deadline across provider attempts, with a three-second persistence margin and the existing 28-second extension timeout. Production also enables a conservative persisted global daily provider-call reservation and a global registration limit. These controls reduce risk; they are not provider-enforced monetary spending caps.
+
+Latest verification: **112 backend tests passed, five real-service tests skipped; 48 extension/build tests passed; 13 offline Chrome layout cases passed.** Django, migration, dependency and syntax checks passed. Real PostgreSQL, Redis and Linux/Gunicorn checks remain blocked because Docker/WSL are unavailable. Installed-extension/live-LeetCode and live-Groq verification are not complete. No deployment or beta sign-off is claimed.
+
+See [Phase 7C results, isolated Docker verification commands and beta checklist](docs/phase-7c-integration-verification.md). This supersedes earlier timeout/retry limitations below; historical phase test totals describe their original runs.
+
 ## Install and use Student Buddy now
 
 ### First-time installation on Windows
@@ -75,7 +83,7 @@ The main learning workflow exists, but this repository is not yet production-rea
 | Server/database | Local development server/SQLite; Gunicorn/PostgreSQL configuration prepared | Provision PostgreSQL and validate the prepared Render/Gunicorn setup, migrations, concurrency and backup restores against real services. |
 | Production security | Environment secrets and JWT ownership checks exist | Set `DJANGO_DEBUG=false`, exact hosts, trusted proxy settings and HTTPS redirect/secure-cookie/HSTS policy appropriate to the host; run `manage.py check --deploy` against real production settings. |
 | Abuse and spending | Persisted per-account daily quotas; shared Redis/global-rate configuration prepared | Verify shared-cache/proxy behavior and add global provider spending limits, signup-abuse controls and monitoring. Per-account quotas alone do not bound costs from many accounts. |
-| AI reliability | Structured output and one bounded JSON-failure retry | Evaluate hints, solutions/signatures and failures across representative problems/languages; align the 28-second extension timeout with up to two 25-second provider calls, server deadlines and request leases. |
+| AI reliability | Structured output, one JSON-failure retry sharing a deadline, and persisted usage reservations | Verify real Linux/provider timing, lease recovery and spending controls across representative problems/languages. See Phase 7C. |
 | Extension release | Unpacked local development build | Build the exact hosted HTTPS origin using `scripts/build-extension.cjs`; verify in a clean Chrome profile and package a reviewed release. No wildcard permission/CORS shortcut is required. |
 | User support/data | Registration/login/history exist; account recovery/deletion flows absent | Provide an accurate privacy policy, support contact and clear retention/deletion procedure; plan password reset and practical account support before a broad release. |
 | Store distribution | No published listing | Prepare screenshots, permission/data-use disclosures, privacy-policy URL, store account and review submission. |
@@ -627,7 +635,7 @@ A pre-move copy of the extension, README, and ignore file is stored in `.local-b
 
 The provider uses strict `json_schema` output for GPT-OSS 120B/20B, retaining the existing response/contains_full_solution contract and all local validation. Other models retain JSON object mode. See [Groq structured outputs](https://console.groq.com/docs/structured-outputs).
 
-A Groq HTTP 400 `json_validate_failed` is a formatting failure, not an unavailable model. Only explicit model errors (or 404) map to model_unavailable. Raw provider bodies, generated failures, prompts and secrets are never sent to clients or logged. Even strict output can be rejected upstream in live requests: the backend retries a definitive HTTP 400 JSON-generation rejection **once**, with the same prompt/options, within the same logical usage reservation. SDK retries remain disabled. There is no automatic retry for timeouts, network errors, rate limits, credentials, unavailable models, or rejected local safety checks. One logical request can therefore incur up to two provider calls and additional latency/token cost; bounded by two SDK timeouts rather than one. A client timeout still requires retrying the same UUID to recover the result safely. No partial output is persisted.
+A Groq HTTP 400 `json_validate_failed` is a formatting failure, not an unavailable model. Only explicit model errors (or 404) map to model_unavailable. Raw provider bodies, generated failures, prompts and secrets are never sent to clients or logged. Even strict output can be rejected upstream in live requests: the backend retries a definitive HTTP 400 JSON-generation rejection **once**, with the same prompt/options, within the same logical usage reservation and remaining shared deadline. SDK retries remain disabled. There is no automatic retry for timeouts, network errors, rate limits, credentials, unavailable models, or rejected local safety checks. One logical request can incur up to two provider calls and additional token cost, but the second attempt does not reset the deadline. A client timeout still requires retrying the same UUID to recover the result safely. No partial output is persisted. See Phase 7C for deadline and database-stall limitations.
 
 Defaults and `.env.example` now use `GROQ_REASONING_EFFORT=medium` and `GROQ_MAX_COMPLETION_TOKENS=4096`. Update an existing ignored `.env` and restart Django for these values to take effect. A failed UUID replays its saved failure: send a new logical question to try again after configuration fixes. Approach feedback does not authorize a full solution; use the explicit complete-solution control.
 

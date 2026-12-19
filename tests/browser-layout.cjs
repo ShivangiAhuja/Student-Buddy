@@ -154,4 +154,5 @@ async function main() {
         computedHeight: row.chat.computedHeight, composerHeight: row.input.height })) }, null, 2) + '\n');
   } finally { socket?.close(); browser.kill(); }
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1; });
+if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
+module.exports = { CDP };

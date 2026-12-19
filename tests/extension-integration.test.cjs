@@ -192,7 +192,8 @@ test('ambiguous retries preserve exact UUID/body across worker restarts; new act
 
 test('backend quota, provider failure, concurrency, and malformed responses use sanitized UI errors', async () => {
   for (const [status, data, code] of [
-    [429, { code: 'quota_exceeded' }, 'quota_exceeded'], [504, { code: 'provider_timeout' }, 'provider_timeout'],
+    [429, { code: 'quota_exceeded' }, 'quota_exceeded'],
+    [429, { code: 'global_quota_exceeded' }, 'global_quota_exceeded'], [504, { code: 'provider_timeout' }, 'provider_timeout'],
     [502, { detail: 'secret traceback' }, 'provider_unavailable'], [409, { code: 'in_progress' }, 'in_progress'],
     [400, { password: 'secret traceback' }, 'invalid'], [200, {}, 'invalid_response']
   ]) {

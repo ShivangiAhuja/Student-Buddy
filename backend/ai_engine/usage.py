@@ -1,4 +1,5 @@
 from django.conf import settings
+from datetime import timedelta
 from django.db.models import F
 from django.db import connection
 from django.utils import timezone
@@ -19,6 +20,8 @@ def reserve_global_capacity():
     limit = settings.AI_GLOBAL_DAILY_PROVIDER_CALL_LIMIT
     if not limit:
         return
+    if not connection.in_atomic_block:
+        raise RuntimeError("Global capacity must be reserved inside the request transaction.")
     now = timezone.now()
     if connection.vendor == "postgresql":
         # Cross-account transaction lock; released before the external call.
@@ -26,7 +29,6 @@ def reserve_global_capacity():
             cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [1396856132, now.date().toordinal()])
     # SQLite writers are already serialized by reserve's first owner UPDATE.
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    from datetime import timedelta
     used = MentorRequest.objects.filter(created_at__gte=start, created_at__lt=start + timedelta(days=1)).count()
     if (used + 1) * MAX_PROVIDER_ATTEMPTS > limit:
         raise MentorError("global_quota_exceeded")

@@ -20,6 +20,7 @@ test('HTTPS release build pins origin/permissions/CSP and preserves development 
   const context = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(destination, 'config.js'), 'utf8'), context);
   assert.equal(context.StudentBuddyConfig.backendOrigin, 'https://buddy-test.example.com');
+  assert.equal(context.StudentBuddyConfig.timeoutMs, 28000);
   assert.equal(fs.readFileSync(source, 'utf8'), before);
   assert.equal(fs.existsSync(path.join(destination, '.env')), false);
   assert.ok(fs.existsSync(path.join(destination, 'icons/icon48.png')));

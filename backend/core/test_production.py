@@ -102,6 +102,15 @@ print(json.dumps({'debug':s.DEBUG,'ssl':s.SECURE_SSL_REDIRECT,'cookies':s.SESSIO
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("ImproperlyConfigured", result.stderr)
 
+    def test_deadline_budget_and_integration_settings_reject_unsafe_configuration(self):
+        for changes in [{'AI_REQUEST_DEADLINE_SECONDS': '25'}, {'AI_GLOBAL_DAILY_PROVIDER_CALL_LIMIT': '0'},
+                        {'AI_GLOBAL_DAILY_PROVIDER_CALL_LIMIT': '1'}, {'AUTH_GLOBAL_REGISTER_RATE': '0/hour'},
+                        {'STUDENT_BUDDY_INTEGRATION_SERVICES': '1'},
+                        {'DJANGO_SETTINGS_MODULE': 'config.integration', 'STUDENT_BUDDY_INTEGRATION_SERVICES': '1'}]:
+            result = self.run_settings(changes)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('ImproperlyConfigured', result.stderr)
+
     def test_hsts_is_not_enabled_before_https_verification(self):
         result = self.run_settings({"DJANGO_HTTPS_VERIFIED": "false", "DJANGO_HSTS_SECONDS": "0"},
                                    "from django.conf import settings; print(settings.SECURE_HSTS_SECONDS)")

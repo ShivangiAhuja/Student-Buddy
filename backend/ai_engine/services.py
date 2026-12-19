@@ -116,10 +116,13 @@ def fail(run, code):
 
 
 @transaction.atomic
-def finish(run, completion, data):
+def finish(run, completion, data, deadline=None):
     _lock_owner(run.owner)
     run.refresh_from_db()
     if run.status != MentorRequest.Status.PROCESSING:
+        return run
+    if deadline is not None and time.monotonic() >= deadline:
+        _mark_failed(run, "provider_timeout")
         return run
     lease = ConversationLease.objects.filter(request=run).first()
     if not run.conversation_id:
@@ -164,4 +167,4 @@ def mentor_turn(owner, data):
             raise ProviderError("provider_timeout")
     except ProviderError as exc:
         return result_or_error(fail(run, exc.code))
-    return result_or_error(finish(run, completion, data))
+    return result_or_error(finish(run, completion, data, deadline=deadline))

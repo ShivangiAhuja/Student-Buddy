@@ -1,0 +1,73 @@
+# Local disposable tests only. No private env files or host database mounts.
+x-test-env: &test-env
+  DJANGO_SETTINGS_MODULE: config.integration
+  DJANGO_LOAD_DOTENV: "false"
+  STUDENT_BUDDY_INTEGRATION_SERVICES: "1"
+  DJANGO_DEBUG: "false"
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver,server
+  DJANGO_SECRET_KEY: integration-only-django-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghij
+  JWT_SIGNING_KEY: integration-only-jwt-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghij
+  GROQ_API_KEY: test-only-not-a-provider-key
+  DB_ENGINE: postgresql
+  DB_NAME: buddy_integration
+  DB_USER: buddy
+  DB_PASSWORD: integration-only-password
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_SSLMODE: disable
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: buddy
+      POSTGRES_PASSWORD: integration-only-password
+      POSTGRES_DB: buddy_integration
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U buddy -d buddy_integration"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - postgres-test-data:/var/lib/postgresql/data
+  redis:
+    image: redis:7.4-alpine
+    command: [redis-server, --appendonly, "yes", --maxmemory-policy, noeviction]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - redis-test-data:/data
+  app:
+    build:
+      context: .
+      dockerfile: integration/Dockerfile
+    environment: *test-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  server:
+    build:
+      context: .
+      dockerfile: integration/Dockerfile
+    environment:
+      <<: *test-env
+      AUTH_LOGIN_RATE: 2/hour
+    command: [gunicorn, config.wsgi:application, --bind, "0.0.0.0:8000", --workers, "2", --timeout, "35", --graceful-timeout, "5", --access-logfile, /dev/null]
+    ports:
+      - "127.0.0.1:18080:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles: [server]
+volumes:
+  postgres-test-data:
+  redis-test-data:
+networks:
+  default:
+    internal: true

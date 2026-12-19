@@ -71,7 +71,8 @@ def provider_error_code(exc):
 
 
 def generate(messages, *, allow_solution=False, hint_level=None, model=None, budget_seconds=None):
-    budget = settings.AI_REQUEST_DEADLINE_SECONDS - 3 if budget_seconds is None else budget_seconds
+    maximum = settings.AI_REQUEST_DEADLINE_SECONDS - 3
+    budget = maximum if budget_seconds is None else min(maximum, budget_seconds)
     if budget <= 0:
         raise ProviderError("provider_timeout")
     try:
@@ -125,7 +126,10 @@ async def _generate(messages, *, allow_solution, hint_level, model, budget):
                     raise
         if time.monotonic() >= deadline:
             raise ProviderError("provider_timeout")
-        return parse_completion(result, allow_solution, hint_level)
+        completion = parse_completion(result, allow_solution, hint_level)
+        if time.monotonic() >= deadline:
+            raise ProviderError("provider_timeout")
+        return completion
     except APITimeoutError:
         raise ProviderError("provider_timeout") from None
     except RateLimitError:

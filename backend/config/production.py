@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 from .settings import *  # noqa: F403
 from core.logging import production_logging
 
+if os.getenv("STUDENT_BUDDY_INTEGRATION_SERVICES") == "1":
+    raise ImproperlyConfigured("Disposable integration tests must not use production settings.")
 
 if DEBUG:
     raise ImproperlyConfigured("Production requires DJANGO_DEBUG=false.")
