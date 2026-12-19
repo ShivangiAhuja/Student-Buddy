@@ -2,6 +2,49 @@
 
 Review date: 18 December 2026. **Local reliability work is implemented; production integration verification is incomplete. Controlled-beta sign-off is withheld.** No deployment, cloud resources, commits or pushes were performed. Private `.env` credentials were not read or changed.
 
+## Final verification rerun — 19 December 2026
+
+**Verdict: verification remains blocked for production services; do not begin a beta deployment under Phase 7D yet.** Deployment planning may continue. This rerun changed only this report; no application fixes were necessary for the tests executed. The repository was clean before this report update. No private credential files were inspected, and no commits, pushes, deployments or history changes were performed. The requested GitHub update remains pending because the same request expressly prohibited committing or pushing.
+
+| Executed today | Actual result |
+| --- | --- |
+| `scripts/verify_integration.py` | BLOCKED at the Docker prerequisite. Docker is absent from PATH and its usual Program Files executable is absent. No images, containers, migrations, outage injections or backup/restore operations ran. |
+| Linux availability | Sandboxed WSL enumeration returned access denied; repeating the read-only enumeration outside the sandbox exited successfully with no distributions listed. No usable Linux distribution was demonstrated. Native PostgreSQL/Redis commands were not found. |
+| Full backend suite, verbosity 2 | **117 collected; 112 passed, 5 skipped, 0 failures**, 19.206 seconds. All migrations applied successfully to an isolated in-memory SQLite test database. This does not prove PostgreSQL compatibility. |
+| Full extension/build suites | **48 passed, 0 skipped, 0 failed**; network and Chrome APIs mocked. |
+| Django and migrations | `check`, `makemigrations --check --dry-run` and `migrate --check` passed. The existing local database was only checked, not migrated. |
+| Dependency compatibility | `pip check` passed. Today's run did not repeat the external advisory query; the OSV result below belongs to the 18 December review. |
+| Syntax | All 14 JavaScript files passed; the four integration-specific Python files parsed successfully. |
+| Offline Chrome layout | **13 cases passed** on Chrome 158.0.8127.108. Measurements match the table below. New ignored artifacts: `.local-backups/layout-1797684318948/`. |
+| Actual installed-extension probe | `installedExtensionVerified: false`: no Student Buddy worker loaded through command-line flags. This is an unverified integration gate, not a successful browser test. No live Groq request was attempted. |
+| Personal SQLite preservation | Before/after SHA-256 remained `282fd2aa26b2d3d1340b44559fcefb508dad05dcf4cbc07f7b4dddfaa0b32b95`. No personal browser profile or database records were modified. |
+
+### Why the five tests were skipped
+
+The explicit `STUDENT_BUDDY_INTEGRATION_SERVICES=1` guard is deliberately absent from the default SQLite run. It must only be enabled by the isolated Docker profile, never against a personal or hosted database. The skipped tests are:
+
+- PostgreSQL `test_concurrent_message_writers_preserve_unique_chronological_sequence`.
+- PostgreSQL `test_database_connection_failure_and_healthy_connection_recovery`.
+- PostgreSQL `test_postgres_global_capacity_serializes_concurrent_accounts`.
+- Redis `test_redis_counter_operations_support_concurrent_workers`.
+- Redis `test_two_application_processes_share_the_same_rate_counter`.
+
+No skipped test was silently counted as passed. Real PostgreSQL migrations/constraints/concurrency/restore, Redis cross-worker throttling/outages/restart persistence, and Linux/Gunicorn startup/SIGTERM remain **unexecuted**, not known-good or known-broken.
+
+### Timeout, UUID and lease evidence from this rerun
+
+The passing suite includes `test_json_retry_uses_remaining_budget_not_a_fresh_deadline`, `test_real_sdk_slow_response_body_obeys_total_deadline`, `test_late_result_is_not_saved_and_conversation_lease_is_released`, `test_expired_lease_fences_out_late_response`, `test_success_replay_and_key_conflict`, and the transaction/overlapping-request checks. Extension tests cover preserving the action UUID through authentication refresh, limiter outage and retries, fresh UUIDs for new actions, and stale-response rejection. These establish local service behavior with mocked providers or a synthetic loopback SDK server; actual worker termination/database outage during a real provider request remains a deployment-stack test.
+
+### Remaining controlled-beta gates
+
+1. Make a Docker Linux engine available and run the exact harness commands below. Retain successful real-service results, investigate any failure, and test the intended PostgreSQL major version.
+2. Verify managed database/cache TLS and networking, migrations, real backup restoration, proxy/HTTPS behavior and safe logs on the approved deployment stack. No environment-only or mocked test can establish these properties.
+3. Complete the installed-extension checklist below, including a privately authorized real Groq call, all hint levels/full solution, refresh rotation, conversation recovery and failure/retry behavior. This remains required even if Docker verification passes.
+4. Owner must confirm credential rotation and provider spending controls; this rerun neither inspected credentials nor verified rotation. Preserve usage-ledger retention; deleting accounts or restoring old request data can reduce the application-wide usage count. Application quotas are not monetary limits.
+5. Complete beta privacy/retention/support and incident-monitoring requirements, then obtain explicit deployment approval. HSTS subdomains/preload remain policy decisions, not warnings to silence automatically.
+
+No functional regression was observed in executed tests. **There is insufficient real-service evidence to approve a controlled beta or claim Phase 7C is fully verified.**
+
 ## Files in this change
 
 Modified:
